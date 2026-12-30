@@ -1,4 +1,5 @@
 # WeChat CloudRun Python code execution service
+import logging
 import threading
 import time
 from collections import deque
@@ -7,6 +8,13 @@ from sandbox import MAX_CODE, run_code
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+@app.after_request
+def _access_log(resp):
+    app.logger.info("%s %s -> %s", request.method, request.path, resp.status_code)
+    return resp
+
 MAX_CONCURRENT = 4
 RATE_WINDOW = 3
 RATE_LIMIT = 4
