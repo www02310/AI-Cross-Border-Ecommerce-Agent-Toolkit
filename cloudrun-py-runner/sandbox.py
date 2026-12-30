@@ -19,13 +19,18 @@ MAX_NPROC = 64
 
 INPUT_HINT = "Tip: fill the simulated input box on mobile before running input() code.\n"
 
-def _set_limits():
-    if resource is None:
-        return
-    resource.setrlimit(resource.RLIMIT_AS, (MAX_AS, MAX_AS))
-    resource.setrlimit(resource.RLIMIT_CPU, (MAX_CPU, MAX_CPU + 1))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FSIZE, MAX_FSIZE))
-    resource.setrlimit(resource.RLIMIT_NPROC, (MAX_NPROC, MAX_NPROC))
+def _bootstrap_code(code):
+    # Apply limits inside the child process to avoid preexec_fn deadlock in threaded workers.
+    limits = ""
+    if resource is not None:
+        limits = (
+            "import resource\n"
+            f"resource.setrlimit(resource.RLIMIT_AS, ({MAX_AS}, {MAX_AS}))\n"
+            f"resource.setrlimit(resource.RLIMIT_CPU, ({MAX_CPU}, {MAX_CPU + 1}))\n"
+            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({MAX_FSIZE}, {MAX_FSIZE}))\n"
+            f"resource.setrlimit(resource.RLIMIT_NPROC, ({MAX_NPROC}, {MAX_NPROC}))\n"
+        )
+    return limits + f"_user_code = {code!r}\nexec(compile(_user_code, '<string>', 'exec'))\n"
 
 def _clip(raw):
     text = raw.decode("utf-8", "replace")
@@ -47,14 +52,13 @@ def run_code(code, stdin_text=""):
     }
     try:
         proc = subprocess.run(
-            [sys.executable, "-I", "-B", "-c", code],
+            [sys.executable, "-I", "-B", "-c", _bootstrap_code(code)],
             cwd=workdir,
             env=env,
             **({"input": stdin_arg} if stdin_text else {"stdin": subprocess.DEVNULL}),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=TIMEOUT,
-            preexec_fn=_set_limits if resource is not None else None,
             check=False,
         )
         stdout = _clip(proc.stdout)
